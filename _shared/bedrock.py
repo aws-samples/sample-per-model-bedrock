@@ -314,8 +314,11 @@ def resolve_runtime_id(
 #
 # Vision cells need an input with a known answer, so the cell can check what
 # the model returned. The ground truth below covers those two; the clip is here
-# for the shape of the request rather than for a scored answer, because an
-# `input_audio` part is refused where 07-mistral/02 measured it (section 5):
+# for the shape of the request rather than for a scored answer, because the
+# repository holds no transcript of it. Whether an `input_audio` part is taken
+# at all goes by model: 07-mistral/02 (section 5) measures a refusal on both
+# Voxtral models, and 03-google-gemma/01 (Things that differ) measures Gemma 4
+# E2B taking the part and transcribing the clip:
 #
 #     slide    ->  a labelled architecture diagram, for "read the title" and
 #                  "quote the callouts"
@@ -385,20 +388,32 @@ def clip_mp3_b64() -> str:
     return base64.b64encode(clip_mp3()).decode()
 
 
+# `*`, backtick and `~` carry no meaning inside a quoted phrase, so they come out.
+# `_` does carry meaning in snake_case, so it comes out only where it is not between
+# word characters, which is where a model used it as emphasis. That includes the
+# `__bold__` form, whose inner `_` is itself not a word character, so both come out.
+_EMPHASIS = re.compile(r"[*`~]+|(?<![0-9A-Za-z])_+|_+(?![0-9A-Za-z])")
+
+
+def _plain(text: str) -> str:
+    """Lowercased, markdown emphasis removed, whitespace collapsed."""
+    return " ".join(_EMPHASIS.sub("", (text or "").lower()).split())
+
+
 def keyword_recall(answer: str, keywords: Sequence[str]) -> tuple[int, int]:
     """How many of `keywords` appear in `answer`, case-insensitively.
 
     Returned as (hits, total) so a cell can print a score it computed rather
     than assert a verdict written in advance.
 
-    Whitespace is collapsed on both sides before matching. Without that, a model
-    that emits a double space or a non-breaking space inside an otherwise
-    correct phrase scores zero, while the same cell's `" ".join(answer.split())`
-    display normalises it and looks correct. That mismatch reads as a broken
-    model rather than a formatting difference.
+    Whitespace is collapsed and markdown emphasis is removed on both sides
+    before matching. Without that, a model that bolds two words inside an
+    otherwise exact quote, or emits a double space, scores a miss while the
+    same cell prints that quote right above the score. That mismatch reads as a
+    broken model rather than a formatting difference.
     """
-    lowered = " ".join((answer or "").lower().split())
-    hits = sum(1 for word in keywords if " ".join(word.lower().split()) in lowered)
+    lowered = _plain(answer)
+    hits = sum(1 for word in keywords if _plain(word) in lowered)
     return hits, len(keywords)
 
 
@@ -618,13 +633,55 @@ def runtime_id_for(model_id: str, region: str = DEFAULT_REGION) -> str | None:
 
     This answers for Converse, InvokeModel and the /openai/v1 paths. The
     /anthropic/v1/messages surface on bedrock-runtime serves a smaller set of Claude
-    models, and no ID shape predicts which: as of September 2026,
-    `us.anthropic.claude-sonnet-4-6` returns 404 on Messages while
-    `us.anthropic.claude-haiku-4-5-20251001-v1:0` returns 200. Use Converse on
-    runtime unless you need a Messages-only feature, and probe the model you intend
-    to call. For `anthropic.claude-sonnet-5` the ID this returns was answered by
-    Messages in each of ten Regions measured in October 2026, which is why
+    models, and no ID shape predicts which. Of the fifteen Claude entries in the
+    us-east-1 runtime catalogue on 31 October 2026, eleven answered 200 on Messages
+    and four returned 404 not_found_error, "The model doesn't exist or doesn't
+    support this API. Retry your request with a different model ID.":
+    `us.anthropic.claude-opus-4-1-20250805-v1:0`,
+    `us.anthropic.claude-opus-4-5-20251101-v1:0`, `us.anthropic.claude-opus-4-6-v1`
+    and `us.anthropic.claude-sonnet-4-5-20250929-v1:0`. The same-shaped
+    `us.anthropic.claude-haiku-4-5-20251001-v1:0` answered 200, as did
+    `us.anthropic.claude-sonnet-4-6` and `us.anthropic.claude-sonnet-5`. Opus 4.5,
+    Opus 4.6 and Sonnet 4.5 answered Converse on that same endpoint in the same
+    run, so for those three it is the API rather than the endpoint that does not
+    serve Messages.
+
+    Check the lifecycle before you read a 404 as missing API support, because the
+    error does not tell the two apart. Opus 4.1 answered nothing in that run:
+    Converse and InvokeModel both returned ResourceNotFoundException "Access
+    denied. This Model is marked by provider as Legacy and you have not been
+    actively using the model in the last 30 days. Please upgrade to an active model
+    on Amazon Bedrock", while its Messages 404 carried the same generic
+    not_found_error as the other three. GetFoundationModel reports this in
+    `modelLifecycle`: status LEGACY, legacyTime 2026-07-08,
+    publicExtendedAccessTime 2026-10-08, endOfLifeTime 2027-01-08. So its 404 says
+    nothing either way about Messages coverage. Sonnet 4.5 is Legacy too, its
+    public extended access starting 2027-01-08, so it answers today and may stop:
+    https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html
+
+    Each model card answers this per model, in its "APIs supported on
+    bedrock-runtime endpoint" table, so read the card before you probe
+    (https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html lists
+    them): the Opus 4.1, Opus 4.5, Opus 4.6 and Sonnet 4.5 cards all mark Messages
+    unsupported there, matching their 404s above, while the Haiku 4.5 and Sonnet 5
+    cards mark it supported. Probe anyway, because the card and the service can
+    disagree. Of the fifteen cards on 31 October 2026, checked against that same
+    run, fourteen agreed and one did not: the Sonnet 4.6 card marks bedrock-runtime
+    Messages unsupported while `us.anthropic.claude-sonnet-4-6` answered 200
+    'Canberra'. Opus 4.1 is one of the fourteen, but its agreement confirms
+    nothing, because the lockout above left its Messages support unmeasured. Use
+    Converse on runtime unless you need a Messages-only feature.
+
+    For `anthropic.claude-sonnet-5` the ID this returns was answered by Messages
+    in each of ten Regions measured in October 2026, which is why
     02-anthropic-claude/01 calls it for that model.
+
+    The ID form matters there as much as the model, and it mirrors between the
+    endpoints: on bedrock-runtime a bare mantle ID returns 400 "Invocation of model
+    ID ... with on-demand throughput isn’t supported" and a profile form without the
+    version suffix returns 400 "The provided model identifier is invalid.", while on
+    bedrock-mantle the bare IDs answer and the profile form returns 404 "The model
+    '...' does not exist" (02-anthropic-claude/01 section 7).
     """
     try:
         catalogue = runtime_models(region)
@@ -670,13 +727,31 @@ def runtime_id_for(model_id: str, region: str = DEFAULT_REGION) -> str | None:
 # only knows 500-504 gives up on a retryable blip.
 _TRANSIENT = {429, 500, 502, 503, 504, 529}
 
-# mantle sometimes reports a SERVER fault with a 4xx status and the body
-# "Internal server error", and the same request succeeds on the next attempt.
-# Status alone misclassifies it as a permanent client error.
+# A SERVER fault reported with a 4xx status and the body "Internal server error"
+# is read as a permanent client error by status alone, so this reads the body too.
+# Defended against rather than measured: 40 identical POSTs to
+# /openai/v1/responses in us-east-1 on 17 November 2026 returned HTTP 200, 40 of
+# 40, and the 4xx bodies seen there carried "type": "invalid_request_error" and
+# no server-fault text (99-cross-cutting/03-production-hardening.ipynb, section 2).
 #
 # So: retry a 4xx ONLY when the body says the server failed. Never widen this to
-# all 400s: a genuine "unsupported parameter" 400 must fail fast.
+# all 400s: a genuine parameter fault, such as the 400 for "Invalid
+# 'max_output_tokens'", must fail fast.
 _SERVER_FAULT_TEXT = ("internal server error", "internal failure", "internal error")
+
+# mantle names the fault class in error.type, and on a 4xx that naming outranks the
+# text search above: an error message can quote what the caller sent, so a marker
+# found in it says nothing about the server. Measured in US East (N. Virginia) on
+# 17 November 2026: POST /openai/v1/responses with the model ID
+# "google.gemma-4-31b-internal error" returned 404 with "type":
+# "invalid_request_error" and the ID echoed into the message, and
+# POST /anthropic/v1/messages with a role of "captain internal error" returned 400
+# with "type": "invalid_request_error" and that role echoed into the message. The
+# same bad-model fault on the /anthropic path is typed "not_found_error" rather
+# than "invalid_request_error", so both vocabularies are listed. A 4xx whose type
+# is absent or unrecognised still falls through to the text search, and a 429 is
+# transient before any of this.
+_CLIENT_FAULT_TYPES = ("invalid_request_error", "not_found_error")
 
 
 # The Bedrock user guide asks callers to honour Retry-After when a retryable
@@ -720,6 +795,12 @@ def _is_retryable(status: int, payload: dict) -> bool:
     if status in _TRANSIENT:
         return True
     if 400 <= status < 500:
+        # A fault class the service names wins, because the text search below reads
+        # the caller's own strings too - see _CLIENT_FAULT_TYPES. The guard is here
+        # because post() hands on whatever json.loads returned, which can be a list.
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(error, dict) and str(error.get("type", "")).lower() in _CLIENT_FAULT_TYPES:
+            return False
         # Match over the WHOLE serialised body, not err()'s extracted message.
         # err() reads error.message and truncates, which misses a marker in a
         # sibling field ({"message": "Bad request", "details": "internal server
@@ -769,7 +850,9 @@ def post(
     Retries 429 and 5xx with exponential backoff + jitter, because mantle has no
     RPM quota and sheds load under regional pressure. Also retries a 4xx whose body
     reports an internal server error - see _is_retryable. A genuine client error
-    (unsupported parameter, unknown model) still fails on the first attempt.
+    (a parameter out of range, an unknown model) still fails on the first attempt,
+    including one whose message quotes a caller string that reads like a server
+    fault, because the fault class in error.type is read before the body text.
 
     A retryable response that carries Retry-After sets the wait instead of the
     backoff, up to _RETRY_AFTER_MAX seconds - see _retry_after_seconds.

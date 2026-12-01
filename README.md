@@ -67,9 +67,9 @@ and each family notebook:
 
 - **Model IDs differ per endpoint.** `openai.gpt-oss-20b` on `bedrock-mantle` is
   `openai.gpt-oss-20b-1:0` on `bedrock-runtime`, and many models on `bedrock-runtime`
-  (Claude, the hosted GPT models, Grok 4.6 and 4.7, Kimi K3, Nova 2 Lite, Palmyra X4 and
-  X5, Llama 4) are called through an inference profile with a geographic prefix such as
-  `us.` or `in.`, or with a `global.` one. The wrong ID gives *"The provided model
+  (Claude, the hosted GPT models, Grok 4.6 and 4.7, Kimi K3, Nova 2 Lite, Ergo-1.0,
+  Palmyra X4 and X5, Llama 4) are called through an inference profile with a geographic
+  prefix such as `us.` or `in.`, or with a `global.` one. The wrong ID gives *"The provided model
   identifier is invalid"* or *"on-demand throughput isn't supported"*, which reads like a
   missing model. `runtime_id_for()` translates; `endpoints_for()` says which endpoints
   serve a model at all.
@@ -123,6 +123,7 @@ Open one folder. Each notebook is self-contained.
 | [`14-openai-gpt-oss/`](14-openai-gpt-oss/) | gpt-oss 20b/120b · gpt-oss-safeguard 20b/120b | both | Chat Completions · Responses · Converse | Reasoning, tools, structured output, server-side state, Converse · policy classification graded on a labelled set |
 | [`15-meta-llama/`](15-meta-llama/) | llama4-scout · llama4-maverick | **runtime** | Converse | Tools, structured output through a tool, vision |
 | [`16-twelvelabs-pegasus/`](16-twelvelabs-pegasus/) | pegasus-1.5 | **runtime** (profile-only) | InvokeModel · InvokeModelWithResponseStream | Video understanding: questions about a video, structured output, text on screen, time-coded segments |
+| [`17-amazon-ergo/`](17-amazon-ergo/) | ergo-1.0 (profile-only) | **runtime** | Responses · Chat Completions · Converse · InvokeModel | Redacted reasoning, streaming, tools, structured output on three surfaces, where the reasoning effort is set |
 
 The first notebook in each folder starts with a first call, streaming and multi-turn,
 except Pegasus, whose request takes one prompt and one video and has no conversation.

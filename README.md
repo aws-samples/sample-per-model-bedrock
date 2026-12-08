@@ -133,8 +133,9 @@ are retired. Most family notebooks re-check it in their setup cell with
 
 Where a row says profile-only, the prefix that profile carries belongs to the Region and
 not to the model, so resolve it with `runtime_id_for()` rather than writing `us.` or
-`global.` into the model ID. As of October 2026 Claude Sonnet 5.5 answered on both `us.`
-and `global.` in `us-east-1` and on `global.` alone in `ap-northeast-1`;
+`global.` into the model ID. On 8 December 2026 Claude Sonnet 5.5 answered on both `us.`
+and `global.` in `us-east-1`, and in `ap-northeast-1` on `jp.` and `global.`, where in
+October 2026 it had `global.` alone;
 [`02-anthropic-claude/01`](02-anthropic-claude/01-messages-api-core.ipynb) measures the
 set per Region.
 
